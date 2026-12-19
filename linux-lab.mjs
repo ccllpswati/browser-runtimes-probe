@@ -133,10 +133,11 @@ async function driven(which) {
               if (e.id) {
                 const { resolve, reject } = waiting.get(e.id);
                 waiting.delete(e.id);
-                if (e.error) reject(new Error(e.error));
+                if (typeof e.error === "string") reject(new Error(e.error));
                 else resolve(e.answer);
                 continue;
               }
+              if (e.note) console.log(`  (${e.note})`);
               if (e.broken || e.exited) problems.push(JSON.stringify(e));
               for (const listener of listeners) listener(e);
             }

@@ -13,6 +13,7 @@ function run(tools, programs) {
       worker.terminate();
       resolve();
     };
+    worker.onmessageerror = () => say({ failed: "a message could not be read" });
     worker.onerror = (e) => {
       say({ failed: `worker: ${e.message}` });
       end();
@@ -20,7 +21,7 @@ function run(tools, programs) {
     worker.onmessage = ({ data }) => {
       if (data.ready) worker.postMessage({ tools, programs });
       else if (data.done) {
-        if (data.failed) say({ failed: data.failed });
+        if (data.failed !== undefined) say({ failed: data.failed });
         end();
       } else say(programs.length > 1 ? data : { ...data, total: performance.now() - t });
     };

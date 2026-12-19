@@ -2,6 +2,9 @@
 const P = new URL(import.meta.url).origin + "/f/goc/";
 const enc = new TextEncoder();
 const files = new Map();
+let step = "starting";
+// Safari leaves the message out of an error's stack, and gives some errors no stack at all.
+const describe = (e) => `${e?.name}: ${e?.message}\n${e?.stack ?? ""}`;
 let fds, next, out, stdin, pending;
 
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -172,6 +175,7 @@ async function goRun(compile, link, source, input) {
   const t = performance.now();
   put("/w/main.go", source);
   const flags = ["-p", "main", "-complete", "-trimpath", "/w=>", "-importcfg", "/w/importcfg", "-pack"];
+  step = `compiling, ${source.length} characters`;
   const compiled = await run(compile, ["compile", "-o", "/w/main.a", ...flags, "/w/main.go"]);
   if (compiled.code !== 0)
     return {
@@ -181,6 +185,7 @@ async function goRun(compile, link, source, input) {
       stderr: compiled.stdout + compiled.stderr,
       total: performance.now() - t,
     };
+  step = "linking";
   const linked = await run(link, [
     "link",
     "-o",
@@ -193,7 +198,9 @@ async function goRun(compile, link, source, input) {
   ]);
   if (linked.code !== 0) throw new Error(`link: ${linked.stdout}${linked.stderr}`);
   const program = files.get("/w/a.wasm");
+  step = `loading the program, ${program.n} bytes`;
   const module = await WebAssembly.compile(program.b.slice(0, program.n));
+  step = "running the program";
   const ran = await run(module, ["main"], input);
   return {
     ...ran,
@@ -206,7 +213,9 @@ async function goRun(compile, link, source, input) {
 
 self.onmessage = async ({ data: { tools, programs } }) => {
   try {
+    step = "importing wasm_exec.js";
     await import(P + "wasm_exec.js");
+    step = "unpacking the packages";
     for (const [name, bytes] of tools.packages) put(`/pkg/${name}.a`, bytes);
     const config = tools.packages.map(([name]) => `packagefile ${name}=/pkg/${name}.a\n`).join("");
     put("/w/importcfg", config);
@@ -215,7 +224,7 @@ self.onmessage = async ({ data: { tools, programs } }) => {
       postMessage({ name, ...(await goRun(tools.compile, tools.link, source, input)) });
     postMessage({ done: 1 });
   } catch (e) {
-    postMessage({ failed: String(e?.stack ?? e), done: 1 });
+    postMessage({ failed: `while ${step}: ${describe(e)}`, done: 1 });
   }
 };
 postMessage({ ready: 1 });

@@ -52,7 +52,7 @@ jobs:
       - name: Prepare Alpine in Safari
         if: github.job == 'alpine'
         timeout-minutes: 10
-        run: set -o pipefail; node linux-try.mjs linux-boxes/alpine-nginx.sh alpine 512 - alpine-nginx safari | tee logs/alpine-prepare.log; test -s work/snap/alpine-nginx
+        run: set -o pipefail; node linux-try.mjs linux-boxes/alpine-nginx.sh alpine 512 - alpine-nginx safari | tee logs/alpine-prepare.log; ls -l work/snap | tee -a logs/alpine-prepare.log; head -c 16 work/snap/alpine-nginx | xxd | tee -a logs/alpine-prepare.log; gzip -t <work/snap/alpine-nginx
       - name: Open Alpine
         if: github.job == 'alpine' && !cancelled()
         timeout-minutes: 6

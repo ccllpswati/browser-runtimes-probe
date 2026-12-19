@@ -95,7 +95,7 @@ let wrong = timedOut ? 1 : 0;
 if (timedOut) console.log("TIMED OUT");
 const ms = (n) => (n === undefined ? "-" : String(Math.round(n)));
 for (const m of messages) {
-  if (m.failed) {
+  if (m.failed !== undefined) {
     wrong++;
     console.log(`FAILED ${m.failed}`);
   }

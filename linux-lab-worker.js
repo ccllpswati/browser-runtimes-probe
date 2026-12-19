@@ -3,6 +3,10 @@ const H = new URL(import.meta.url).origin;
 const P = H + "/f/unkernel/package/dist/";
 let uk, vm, options;
 const terminals = new Map();
+// Safari leaves the message out of an error's stack, and gives some errors no stack at all.
+const describe = (e) => `${e?.name}: ${e?.message}\n${e?.stack ?? ""}`;
+const peek = (what, b) =>
+  postMessage({ note: `${what}: ${b?.length} bytes, starting ${[...(b?.subarray(0, 8) ?? [])].join(" ")}` });
 
 // Saved with its hash, a machine opens over any copy of the image; without, only over the same address.
 const IMAGES = {
@@ -34,7 +38,12 @@ function watch(name, pty) {
 
 const ops = {
   async boot({ distro, memoryMiB = 512, restore, from, ...rest }) {
-    if (from) restore = new Uint8Array(await (await fetch(`${H}/f/snap/${from}`)).arrayBuffer());
+    if (from) {
+      const r = await fetch(`${H}/f/snap/${from}`);
+      postMessage({ note: `fetched ${from}: ${r.status} ${r.headers.get("content-length")}` });
+      restore = new Uint8Array(await r.arrayBuffer());
+    }
+    if (restore) peek("arrived", restore);
     const t = performance.now();
     const arrived = restore?.length;
     if (restore?.[0] === 0x1f)
@@ -54,6 +63,7 @@ const ops = {
       log,
       ...rest,
     };
+    if (restore) peek("unpacked", restore);
     vm = await uk.createKernel({
       ...options,
       net: net(),
@@ -111,7 +121,7 @@ self.onmessage = async ({ data: { id, op, args } }) => {
     const answer = (await ops[op](args)) ?? null;
     postMessage({ id, answer }, answer?.bytes ? [answer.bytes.buffer] : []);
   } catch (e) {
-    postMessage({ id, error: String(e?.stack ?? e) });
+    postMessage({ id, error: describe(e) });
   }
 };
 postMessage({ ready: 1 });
