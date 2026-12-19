@@ -3,6 +3,8 @@
 printf '#!/bin/sh\nexec env -i container=unkernel PATH=/usr/sbin:/usr/bin:/sbin:/bin /lib/systemd/systemd --system\n' > /usr/local/sbin/boot-systemd
 printf '#!/bin/sh\nexec nsenter -t "$(pgrep -xo systemd)" -p -m "$@"\n' > /usr/local/sbin/in-systemd
 chmod +x /usr/local/sbin/boot-systemd /usr/local/sbin/in-systemd
+# This kernel has neither. With the first, each df hangs for a second in a wait that stops the machine being saved.
+systemctl mask proc-sys-fs-binfmt_misc.automount systemd-modules-load.service 2>&1 | tail -2
 pkill nginx; systemctl enable nginx 2>&1 | tail -1
 setsid unshare --fork --pid --mount --mount-proc /usr/local/sbin/boot-systemd </dev/null >/var/log/boot-systemd.log 2>&1 &
 until pgrep -x systemd >/dev/null; do sleep 0.1; done

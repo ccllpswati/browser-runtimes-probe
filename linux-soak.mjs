@@ -112,9 +112,24 @@ async function person(terminal, offset) {
 
 const boot = { distro, memoryMiB: Number(memory) };
 const saves = [];
+let refusals = 0;
 let sessions;
 async function save() {
-  const s = await m.call("save", { name: "auto" });
+  // Linux refuses while a program waits for something that can't be interrupted, so try again for a while.
+  const t = Date.now();
+  let s;
+  for (let tries = 0; !s; tries++) {
+    try {
+      s = await m.call("save", { name: "auto" });
+      if (tries > 0) console.log(`${at()} saved after ${tries} refusals, in ${Date.now() - t} ms`);
+    } catch (e) {
+      const why = /\S+ did not park/.exec(String(e))?.[0];
+      if (!why || Date.now() - t > 30_000) throw e;
+      refusals++;
+      console.log(`${at()} save refused: ${why}`);
+      await wait(500);
+    }
+  }
   sessions = s.ttys;
   saves.push(s);
 }
@@ -145,7 +160,8 @@ try {
   const people = [person("shared", 0), person("own", 7)];
   const end = began + minutes * 60_000;
   let nextSave = Date.now() + SAVE_EVERY;
-  let nextWord = Date.now() + 300_000;
+  const EVERY = minutes > 15 ? 300_000 : 20_000;
+  let nextWord = Date.now() + 5_000;
   let reloaded = false;
   while (Date.now() < end && !stop) {
     await wait(1_000);
@@ -159,7 +175,7 @@ try {
       nextSave = Date.now() + SAVE_EVERY;
     }
     if (Date.now() > nextWord) {
-      nextWord += 300_000;
+      nextWord = Date.now() + EVERY;
       console.log(at(), `${answers.length} commands, tab ${JSON.stringify(await l.memory())}`);
     }
   }
@@ -174,7 +190,7 @@ try {
   const tab = await l.memory().catch(() => null);
   const worst = (key) => Math.round(Math.max(...saves.map((s) => s[key])));
   console.log(
-    `${failures.length > 0 ? "FAIL" : "PASS"} ${at()}: ${answers.length} commands, median ${sorted[sorted.length >> 1]} ms, slowest ${sorted.at(-1)} ms; ${saves.length} saves, pausing at most ${worst("paused")} ms, ${worst("ms")} ms in all, ${(worst("gzip") / 1e6).toFixed(1)} MB; tab ${JSON.stringify(tab)}`,
+    `${failures.length > 0 ? "FAIL" : "PASS"} ${at()}: ${answers.length} commands, median ${sorted[sorted.length >> 1]} ms, slowest ${sorted.at(-1)} ms; ${saves.length} saves and ${refusals} refusals, pausing at most ${worst("paused")} ms, ${worst("ms")} ms in all, ${(worst("gzip") / 1e6).toFixed(1)} MB; tab ${JSON.stringify(tab)}`,
   );
   for (const f of failures) console.log("  ", f);
   await Promise.race([l.close(), wait(10_000)]);

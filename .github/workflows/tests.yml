@@ -12,81 +12,85 @@ permissions:
 env:
   # A push only tries the sessions; a run started by hand has them at full length.
   MINUTES: ${{ inputs.minutes || '3' }}
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
 jobs:
   go:
     runs-on: macos-26
     timeout-minutes: 40
-    steps: &setup
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 26
       - uses: actions/setup-go@v5
-        if: github.job == 'go'
         with:
           go-version: 1.27.3
           cache: false
-      - run: npm ci
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-      - run: |
-          sudo safaridriver --enable
-          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          mkdir -p logs
-      - if: github.job == 'go'
-        run: ./build-go.sh
+      - run: npm ci && mkdir -p logs && sudo safaridriver --enable && ./build-go.sh
       - name: Safari, a new Worker for each run
-        if: github.job == 'go' && !cancelled()
         timeout-minutes: 8
         run: set -o pipefail; node go-suite.mjs safari fresh | tee logs/go-safari-fresh.log
       - name: Safari, one Worker
-        if: github.job == 'go' && !cancelled()
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: set -o pipefail; node go-suite.mjs safari | tee logs/go-safari-one.log
-      - name: Chrome on the same Mac, to compare
-        if: github.job == 'go' && !cancelled()
-        timeout-minutes: 8
-        run: set -o pipefail; node go-suite.mjs chrome fresh | tee logs/go-chrome-fresh.log
-      - if: github.job != 'go'
-        run: ./prepare.sh
-      - name: Prepare Alpine in Safari
-        if: github.job == 'alpine'
-        timeout-minutes: 10
-        run: set -o pipefail; node linux-try.mjs linux-boxes/alpine-nginx.sh alpine 512 - alpine-nginx safari | tee logs/alpine-prepare.log; ls -l work/snap | tee -a logs/alpine-prepare.log; head -c 16 work/snap/alpine-nginx | xxd | tee -a logs/alpine-prepare.log; gzip -t <work/snap/alpine-nginx
-      - name: Open Alpine
-        if: github.job == 'alpine' && !cancelled()
-        timeout-minutes: 6
-        run: set -o pipefail; node linux-open.mjs alpine-nginx alpine 512 safari 5 | tee logs/alpine-open.log
-      - name: Two people in Alpine
-        if: github.job == 'alpine' && !cancelled()
-        timeout-minutes: 70
-        run: set -o pipefail; node linux-soak.mjs alpine-nginx alpine 512 safari "$MINUTES" | tee logs/alpine-soak.log
-      - name: Prepare Debian in Safari
-        if: github.job == 'debian'
-        timeout-minutes: 25
-        run: |
-          set -o pipefail
-          node linux-try.mjs linux-boxes/debian-install.sh debian 1024 - debian-ready safari | tee logs/debian-install.log
-          node linux-try.mjs linux-boxes/debian-systemd.sh debian 1024 debian-ready debian-systemd safari | tee logs/debian-systemd.log
-          test -s work/snap/debian-systemd
-      - name: Open Debian
-        if: github.job == 'debian' && !cancelled()
-        timeout-minutes: 6
-        run: set -o pipefail; node linux-open.mjs debian-systemd debian 1024 safari 5 "exec in-systemd bash" | tee logs/debian-open.log
-      - name: Two people in Debian
-        if: github.job == 'debian' && !cancelled()
-        timeout-minutes: 70
-        run: set -o pipefail; node linux-soak.mjs debian-systemd debian 1024 safari "$MINUTES" "exec in-systemd bash" | tee logs/debian-soak.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: logs-${{ github.job }}
+          name: logs-go
           path: logs
-  alpine:
-    runs-on: macos-26
-    timeout-minutes: 110
-    steps: *setup
-  debian:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: alpine, memory: 256 }
+          - { system: alpine, memory: 512 }
+          - { system: debian, memory: 512 }
+          - { system: debian, memory: 1024 }
     runs-on: macos-26
     timeout-minutes: 130
-    steps: *setup
+    env:
+      SYSTEM: ${{ matrix.system }}
+      MEMORY: ${{ matrix.memory }}
+      BOX: ${{ matrix.system == 'alpine' && 'alpine-nginx' || 'debian-systemd' }}
+      IN: ${{ matrix.system == 'alpine' && 'exec sh' || 'exec in-systemd bash' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci && mkdir -p logs && sudo safaridriver --enable && ./prepare.sh
+      - name: Prepare Alpine
+        if: matrix.system == 'alpine'
+        timeout-minutes: 10
+        run: set -o pipefail; node linux-try.mjs linux-boxes/alpine-nginx.sh alpine "$MEMORY" - "$BOX" safari | tee logs/prepare.log
+      - name: Prepare Debian
+        if: matrix.system == 'debian'
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          node linux-try.mjs linux-boxes/debian-install.sh debian "$MEMORY" - debian-ready safari | tee logs/install.log
+          node linux-try.mjs linux-boxes/debian-systemd.sh debian "$MEMORY" debian-ready "$BOX" safari | tee logs/prepare.log
+      - run: ls -l work/snap && gzip -t <"work/snap/$BOX"
+      - name: Open it
+        timeout-minutes: 6
+        run: set -o pipefail; node linux-open.mjs "$BOX" "$SYSTEM" "$MEMORY" safari 3 "$IN" | tee logs/open.log
+      - name: Two people
+        if: ${{ !cancelled() }}
+        timeout-minutes: 70
+        run: set -o pipefail; node linux-soak.mjs "$BOX" "$SYSTEM" "$MEMORY" safari "$MINUTES" "$IN" | tee logs/soak.log
+      - name: What macOS says about a crash
+        if: failure()
+        timeout-minutes: 6
+        run: |
+          ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20 | tee logs/crash-list.log
+          mkdir -p logs/crashes
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -type f -mmin -90 \( -name '*WebContent*' -o -name 'JetsamEvent*' \) -exec sudo cp {} logs/crashes/ \; || true
+          sudo chmod -R a+r logs/crashes
+          log show --last 12m --style compact --predicate 'eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "exceeded" OR eventMessage CONTAINS[c] "WebProcessProxy::didClose" OR eventMessage CONTAINS[c] "processDidTerminate"' | grep -iE 'webkit|webcontent|safari|memorystatus' | tail -80 | tee logs/system.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.system }}-${{ matrix.memory }}
+          path: logs
