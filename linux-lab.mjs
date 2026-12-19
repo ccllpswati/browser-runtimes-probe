@@ -1,17 +1,22 @@
 // Opens machines for the Linux tests. The page keeps each saved machine, since the sandboxed frame has no storage.
 import fs from "node:fs";
 
-import { chromium, firefox } from "@playwright/test";
+import { chromium, firefox, webkit } from "@playwright/test";
 
 import { listen, server } from "./server.mjs";
 import { openBrowser, safariMemory } from "./webdriver.mjs";
 
+const PLAYWRIGHT = {
+  chrome: () => chromium.launch({ channel: "chrome" }),
+  firefox: () => firefox.launch(),
+  webkit: () => webkit.launch(),
+};
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function lab(which = "chrome") {
-  if (which !== "chrome" && which !== "firefox") return driven(which);
+  if (!PLAYWRIGHT[which]) return driven(which);
   const base = await listen();
-  const browser = which === "firefox" ? await firefox.launch() : await chromium.launch({ channel: "chrome" });
+  const browser = await PLAYWRIGHT[which]();
   return {
     version: `${which} ${browser.version()}`,
     machine: () => machine(browser, base),
@@ -43,6 +48,7 @@ async function machine(browser, base) {
   page.on("crash", () => problems.push("the tab crashed"));
   page.on("pageerror", (e) => problems.push(String(e)));
   await page.exposeFunction("report", (m) => {
+    if (m.note) console.log(`  (${m.note})`);
     if (m.broken || m.exited) problems.push(JSON.stringify(m));
     for (const listener of listeners) listener(m);
   });

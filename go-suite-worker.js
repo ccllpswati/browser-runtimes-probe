@@ -167,8 +167,13 @@ async function run(module, argv, input = "") {
     code = 2;
     out.push([2, enc.encode("fatal error: all goroutines are asleep - deadlock!\n")]);
   }
-  const text = (fd) => new Blob(out.filter(([to]) => to === fd).map(([, b]) => b)).text();
-  return { code, ms: performance.now() - t, stdout: await text(1), stderr: await text(2) };
+  // Not through a Blob: WebKit can't read one's contents in a Worker of a sandboxed frame (NotReadableError).
+  const text = (fd) => {
+    const decoder = new TextDecoder();
+    const parts = out.filter(([to]) => to === fd).map(([, b]) => decoder.decode(b, { stream: true }));
+    return parts.join("") + decoder.decode();
+  };
+  return { code, ms: performance.now() - t, stdout: text(1), stderr: text(2) };
 }
 
 async function goRun(compile, link, source, input) {

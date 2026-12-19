@@ -3,6 +3,15 @@ const H = new URL(import.meta.url).origin;
 const P = H + "/f/unkernel/package/dist/";
 let uk, vm, options;
 const terminals = new Map();
+// Not through a Blob: WebKit can't read one's contents in a Worker of a sandboxed frame (NotReadableError).
+const inPieces = (bytes) =>
+  new ReadableStream({
+    pull(c) {
+      if (bytes.length === 0) return c.close();
+      c.enqueue(bytes.slice(0, 1 << 20));
+      bytes = bytes.subarray(1 << 20);
+    },
+  });
 // Safari leaves the message out of an error's stack, and gives some errors no stack at all.
 const describe = (e) => `${e?.name}: ${e?.message}\n${e?.stack ?? ""}`;
 const peek = (what, b) =>
@@ -48,9 +57,7 @@ const ops = {
     const arrived = restore?.length;
     if (restore?.[0] === 0x1f)
       restore = new Uint8Array(
-        await new Response(
-          new Blob([restore]).stream().pipeThrough(new DecompressionStream("gzip")),
-        ).arrayBuffer(),
+        await new Response(inPieces(restore).pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(),
       );
     uk ??= await import(P + "web.mjs");
     const support = await uk.checkSupport();
@@ -96,19 +103,11 @@ const ops = {
     let encoded = uk.encodeSnapshot(snapshot);
     snapshot = null;
     const size = encoded.length;
-    const stream = new ReadableStream({
-      start: () => {},
-      pull(c) {
-        const part = encoded.slice(0, 1 << 20);
-        encoded = encoded.subarray(part.length);
-        if (part.length > 0) c.enqueue(part);
-        if (encoded.length === 0) c.close();
-      },
-    });
-    const packed = await new Response(stream.pipeThrough(new CompressionStream("gzip"))).blob();
+    const pieces = inPieces(encoded);
     encoded = null;
-    const about = { paused, ms: performance.now() - t, size, gzip: packed.size, ttys };
-    if (!file) return { ...about, bytes: new Uint8Array(await packed.arrayBuffer()) };
+    const packed = await new Response(pieces.pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    const about = { paused, ms: performance.now() - t, size, gzip: packed.byteLength, ttys };
+    if (!file) return { ...about, bytes: new Uint8Array(packed) };
     const sent = await fetch(`${H}/f/snap/${file}`, { method: "PUT", body: packed });
     if (!sent.ok) throw new Error(`saving ${file}: ${sent.status}`);
     return about;

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { chromium, firefox } from "@playwright/test";
+import { chromium, firefox, webkit } from "@playwright/test";
 
 import { listen, server } from "./server.mjs";
 import { openBrowser, safariMemory } from "./webdriver.mjs";
@@ -62,8 +62,11 @@ let version;
 let messages = [];
 let timedOut = false;
 const url = `${base}/app?t=go-suite.js&x=${workers}`;
-if (which === "chrome" || which === "firefox") {
-  browser = which === "firefox" ? await firefox.launch() : await chromium.launch({ channel: "chrome" });
+if (["chrome", "firefox", "webkit"].includes(which)) {
+  browser =
+    which === "chrome"
+      ? await chromium.launch({ channel: "chrome" })
+      : await { firefox, webkit }[which].launch();
   version = `${which} ${browser.version()}`;
   const page = await browser.newPage();
   page.on("console", (m) => console.log(`[console] ${m.text().slice(0, 400)}`));
