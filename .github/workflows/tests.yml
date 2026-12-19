@@ -7,6 +7,10 @@ on:
       minutes:
         description: Length of the two-person sessions
         default: "45"
+      go:
+        description: Run Go as well
+        type: boolean
+        default: true
 permissions:
   contents: read
 env:
@@ -15,6 +19,7 @@ env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
 jobs:
   go:
+    if: github.event_name == 'push' || inputs.go
     runs-on: macos-26
     timeout-minutes: 40
     steps:

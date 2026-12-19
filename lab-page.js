@@ -1,5 +1,7 @@
 // The app page's side of linux-lab.mjs over WebDriver: calls start and their answers wait to be collected, so that a
 // long call doesn't hold up the terminals' output.
+// Only a new page has a new mark. performance.timeOrigin also moves in Safari when the computer's clock is corrected.
+window.mark = String(Math.random());
 window.events = [];
 window.saved = {};
 window.isReady = false;

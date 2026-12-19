@@ -108,7 +108,8 @@ async function driven(which) {
     },
     async machine() {
       await browser.goto(`${base}/app?t=linux-lab.js&lab=1`);
-      const born = await browser.run("return performance.timeOrigin");
+      const mark = await browser.run("return window.mark");
+      let origin = await browser.run("return performance.timeOrigin");
       const problems = [];
       const listeners = new Set();
       const waiting = new Map();
@@ -130,11 +131,15 @@ async function driven(which) {
       const collect = async () => {
         while (open) {
           try {
-            const [now, events] = await browser.run(
-              "return [performance.timeOrigin, (window.events ?? []).splice(0)]",
+            const [now, then, events] = await browser.run(
+              "return [window.mark ?? null, performance.timeOrigin, (window.events ?? []).splice(0)]",
             );
             // Safari opens a crashed page again by itself.
-            if (now !== born) return fail("the page crashed and was opened again");
+            if (now !== mark) return fail("the page crashed and was opened again");
+            if (Math.abs(then - origin) > 1) {
+              console.log(`  (the same page, but its start time moved by ${Math.round(then - origin)} ms)`);
+              origin = then;
+            }
             for (const e of events) {
               if (e.id) {
                 const { resolve, reject } = waiting.get(e.id);
