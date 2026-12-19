@@ -1,0 +1,92 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Length of the two-person sessions
+        default: "45"
+permissions:
+  contents: read
+env:
+  # A push only tries the sessions; a run started by hand has them at full length.
+  MINUTES: ${{ inputs.minutes || '3' }}
+jobs:
+  go:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps: &setup
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: actions/setup-go@v5
+        if: github.job == 'go'
+        with:
+          go-version: 1.27.3
+          cache: false
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - run: |
+          sudo safaridriver --enable
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          mkdir -p logs
+      - if: github.job == 'go'
+        run: ./build-go.sh
+      - name: Safari, a new Worker for each run
+        if: github.job == 'go' && !cancelled()
+        timeout-minutes: 8
+        run: set -o pipefail; node go-suite.mjs safari fresh | tee logs/go-safari-fresh.log
+      - name: Safari, one Worker
+        if: github.job == 'go' && !cancelled()
+        timeout-minutes: 8
+        run: set -o pipefail; node go-suite.mjs safari | tee logs/go-safari-one.log
+      - name: Chrome on the same Mac, to compare
+        if: github.job == 'go' && !cancelled()
+        timeout-minutes: 8
+        run: set -o pipefail; node go-suite.mjs chrome fresh | tee logs/go-chrome-fresh.log
+      - if: github.job != 'go'
+        run: ./prepare.sh
+      - name: Prepare Alpine in Safari
+        if: github.job == 'alpine'
+        timeout-minutes: 10
+        run: set -o pipefail; node linux-try.mjs linux-boxes/alpine-nginx.sh alpine 512 - alpine-nginx safari | tee logs/alpine-prepare.log; test -s work/snap/alpine-nginx
+      - name: Open Alpine
+        if: github.job == 'alpine' && !cancelled()
+        timeout-minutes: 6
+        run: set -o pipefail; node linux-open.mjs alpine-nginx alpine 512 safari 5 | tee logs/alpine-open.log
+      - name: Two people in Alpine
+        if: github.job == 'alpine' && !cancelled()
+        timeout-minutes: 70
+        run: set -o pipefail; node linux-soak.mjs alpine-nginx alpine 512 safari "$MINUTES" | tee logs/alpine-soak.log
+      - name: Prepare Debian in Safari
+        if: github.job == 'debian'
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          node linux-try.mjs linux-boxes/debian-install.sh debian 1024 - debian-ready safari | tee logs/debian-install.log
+          node linux-try.mjs linux-boxes/debian-systemd.sh debian 1024 debian-ready debian-systemd safari | tee logs/debian-systemd.log
+          test -s work/snap/debian-systemd
+      - name: Open Debian
+        if: github.job == 'debian' && !cancelled()
+        timeout-minutes: 6
+        run: set -o pipefail; node linux-open.mjs debian-systemd debian 1024 safari 5 "exec in-systemd bash" | tee logs/debian-open.log
+      - name: Two people in Debian
+        if: github.job == 'debian' && !cancelled()
+        timeout-minutes: 70
+        run: set -o pipefail; node linux-soak.mjs debian-systemd debian 1024 safari "$MINUTES" "exec in-systemd bash" | tee logs/debian-soak.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ github.job }}
+          path: logs
+  alpine:
+    runs-on: macos-26
+    timeout-minutes: 110
+    steps: *setup
+  debian:
+    runs-on: macos-26
+    timeout-minutes: 130
+    steps: *setup
