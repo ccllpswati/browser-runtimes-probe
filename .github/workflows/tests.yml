@@ -11,6 +11,10 @@ on:
         description: Run Go as well
         type: boolean
         default: true
+      linux:
+        description: Run the Linux sessions
+        type: boolean
+        default: true
 permissions:
   contents: read
 env:
@@ -31,7 +35,7 @@ jobs:
         with:
           go-version: 1.27.3
           cache: false
-      - run: npm ci && mkdir -p logs && sudo safaridriver --enable && ./build-go.sh
+      - run: npm ci && mkdir -p logs && sudo safaridriver --enable && ./build-go.sh && ./build-go-std.sh
       - name: Safari, a new Worker for each run
         timeout-minutes: 8
         run: set -o pipefail; node go-suite.mjs safari fresh | tee logs/go-safari-fresh.log
@@ -39,12 +43,17 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: set -o pipefail; node go-suite.mjs safari | tee logs/go-safari-one.log
+      - name: Safari, folders of Go files and their tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: set -o pipefail; node go-packages.mjs safari | tee logs/go-safari-packages.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: logs-go
           path: logs
   linux:
+    if: github.event_name == 'push' || inputs.linux
     strategy:
       fail-fast: false
       matrix:
