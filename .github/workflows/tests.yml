@@ -15,6 +15,9 @@ on:
         description: Run the Linux sessions
         type: boolean
         default: true
+      mac:
+        description: The macOS image for Go, which decides Safari's version
+        default: macos-26
 permissions:
   contents: read
 env:
@@ -24,7 +27,7 @@ env:
 jobs:
   go:
     if: github.event_name == 'push' || inputs.go
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
