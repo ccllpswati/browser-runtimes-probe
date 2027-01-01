@@ -2,6 +2,8 @@ name: Tests
 on:
   push:
     branches: [main]
+    # That test only runs by hand.
+    paths-ignore: [side-by-side/**, README.md]
   workflow_dispatch:
     inputs:
       minutes:
@@ -15,8 +17,12 @@ on:
         description: Run the Linux sessions
         type: boolean
         default: true
+      side:
+        description: Run the side-by-side comparison, which needs neither Go nor Linux
+        type: boolean
+        default: false
       mac:
-        description: The macOS image for Go, which decides Safari's version
+        description: The macOS image for Go and the comparison, which decides Safari's version
         default: macos-26
 permissions:
   contents: read
@@ -110,4 +116,36 @@ jobs:
         if: always()
         with:
           name: logs-${{ matrix.system }}-${{ matrix.memory }}
+          path: logs
+  side:
+    if: inputs.side
+    runs-on: ${{ inputs.mac || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci --prefix side-by-side && mkdir -p logs && sudo safaridriver --enable
+      - name: Edits as transactions, all four views
+        timeout-minutes: 14
+        env:
+          MINUTES: 12
+        run: set -o pipefail; node side-by-side/run.mjs safari 5 20 | tee logs/side-changes.log
+      - name: Edits by the browser, the library's views
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        env:
+          MINUTES: 5
+        run: set -o pipefail; node side-by-side/run.mjs safari 4 20 unified,side input | tee logs/side-input.log
+      - name: WebDriver's keys, the library's views
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        env:
+          MINUTES: 4
+        run: set -o pipefail; node side-by-side/run.mjs safari 3 20 unified,side keys | tee logs/side-keys.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-side
           path: logs

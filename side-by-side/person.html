@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>One person's editor</title>
+  <style>
+    html,
+    body,
+    #editor {
+      margin: 0;
+      height: 100%;
+    }
+    .cm-mergeView {
+      height: 100%;
+      overflow: auto;
+    }
+    .around {
+      padding: 4px 12px 6px 48px;
+    }
+    .thread {
+      font:
+        13px system-ui,
+        sans-serif;
+      white-space: normal;
+      padding: 6px 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      max-width: 560px;
+    }
+    .thread p {
+      margin: 0 0 4px;
+    }
+    .thread textarea {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      font: inherit;
+      resize: none;
+      overflow: hidden;
+    }
+    .removed {
+      background: #fdeeee;
+      font-family: monospace;
+      padding-left: 6px;
+    }
+    .removed del {
+      text-decoration: none;
+    }
+    .removed .word {
+      background: #f8c9c9;
+    }
+    .cm-addedLine {
+      background: #e9f7ec;
+    }
+    .cm-addedWord {
+      background: #bfe8c8;
+    }
+  </style>
+  <div id="editor"></div>
+  <script type="module" src="/person.js"></script>
+</html>

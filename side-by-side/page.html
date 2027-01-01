@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <title>Two people in one file</title>
+  <style>
+    body {
+      margin: 0;
+      display: flex;
+    }
+    /* So tall that everything is drawn: the end is checked by reading the page. */
+    iframe {
+      flex: 1;
+      min-width: 0;
+      height: 5000px;
+      border: 0;
+    }
+  </style>
+  <script type="module" src="/page.js"></script>
+</html>
